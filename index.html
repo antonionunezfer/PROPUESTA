@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8"/>
+<title>Amazon SVQ1 + DQA4 — Vista 3D Diurna</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #ddeeff; overflow: hidden; font-family: 'Segoe UI', sans-serif; }
+  canvas { display: block; }
+  #ui {
+    position: fixed; top: 0; left: 0; right: 0;
+    display: flex; justify-content: space-between; align-items: flex-start;
+    padding: 16px 22px; pointer-events: none; z-index: 10;
+  }
+  .logo-bar { display: flex; align-items: center; gap: 12px; }
+  .amazon-badge { background: #232f3e; border-radius: 8px; padding: 5px 13px;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.18); }
+  .amazon-badge span { color: #FF9900; font-weight: 800; font-size: 19px; letter-spacing: 1px; }
+  .title-block h1 { color: #1a2a3a; font-size: 14px; font-weight: 700; letter-spacing: 0.4px;
+    text-shadow: 0 1px 3px rgba(255,255,255,0.8); }
+  .title-block p  { color: #3a5a7a; font-size: 11px; margin-top: 2px; }
+  .legend {
+    background: rgba(255,255,255,0.90); backdrop-filter: blur(12px);
+    border: 1px solid rgba(0,0,0,0.10); border-radius: 10px;
+    padding: 13px 15px; pointer-events: all;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.12);
+    min-width: 200px;
+  }
+  .legend h3 { color: #4a6a8a; font-size: 10px; letter-spacing: 2px;
+    text-transform: uppercase; margin-bottom: 9px; }
+  .leg-item { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .leg-dot  { width: 12px; height: 12px; border-radius: 3px; flex-shrink: 0; }
+  .leg-label{ color: #1a2a3a; font-size: 11px; font-weight: 700; }
+  .leg-sub  { color: #5a7a9a; font-size: 10px; margin-top: 1px; }
+  #controls {
+    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+    display: flex; gap: 9px; pointer-events: all; z-index: 10;
+  }
+  .ctrl-btn {
+    background: rgba(255,255,255,0.88); backdrop-filter: blur(10px);
+    border: 1.5px solid rgba(0,0,0,0.15); border-radius: 8px;
+    color: #2a4a6a; font-size: 12px; padding: 8px 15px; cursor: pointer;
+    transition: all 0.2s; font-family: inherit; font-weight: 600;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.10);
+  }
+  .ctrl-btn:hover { background: #e0eeff; color: #0a2a4a; border-color: #4a8abf; }
+  #hint {
+    position: fixed; bottom: 20px; right: 22px;
+    color: rgba(40,70,100,0.55); font-size: 10px; letter-spacing: 1px;
+    text-transform: uppercase; font-weight: 600;
+  }
+</style>
+</head>
+<body>
+<div id="ui">
+  <div class="logo-bar">
+    <div class="amazon-badge"><span>amazon</span></div>
+    <div class="title-block">
+      <h1>SVQ1 &amp; DQA4 — Integración de Centros</h1>
+      <p>Vista 3D Diurna · Terminal de Clasificación e Inyección Directa por Cinta</p>
+    </div>
+  </div>
+  <div class="legend">
+    <h3>Leyenda</h3>
+    <div class="leg-item"><div class="leg-dot" style="background:#6aabe8"></div>
+      <div><div class="leg-label">SVQ1 — Nave Principal</div>
+           <div class="leg-sub">85.000 m² · Dos Hermanas</div></div></div>
+    <div class="leg-item"><div class="leg-dot" style="background:#4a90bf"></div>
+      <div><div class="leg-label">DQA4 — Nave Anexa</div>
+           <div class="leg-sub">12.500 m² · Dir. Cádiz</div></div></div>
+    <div class="leg-item"><div class="leg-dot" style="background:#e05c00"></div>
+      <div><div class="leg-label">Cinta Transportadora</div>
+           <div class="leg-sub">Inyección directa SVQ1 → DQA4</div></div></div>
+    <div class="leg-item"><div class="leg-dot" style="background:#00897b"></div>
+      <div><div class="leg-label">Flujo Cross-Docking</div>
+           <div class="leg-sub">Inbound → DQA4 directo</div></div></div>
+    <div class="leg-item"><div class="leg-dot" style="background:#d4a820"></div>
+      <div><div class="leg-label">Puente / Pasarela</div>
+           <div class="leg-sub">Conexión entre naves</div></div></div>
+  </div>
+</div>
+
+<div id="controls">
+  <button class="ctrl-btn" onclick="setCam('iso')">Isométrica</button>
+  <button class="ctrl-btn" onclick="setCam('front')">Frontal</button>
+  <button class="ctrl-btn" onclick="setCam('top')">Cenital</button>
+  <button class="ctrl-btn" onclick="setCam('inside')">Interior</button>
+  <button class="ctrl-btn" id="btnRoof" onclick="toggleRoof()">Quitar Techo</button>
+</div>
+<div id="hint">🖱 Arrastra para rotar · Scroll para zoom</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const W = window.innerWidth, H = window.innerHeight;
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(W, H);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.6;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xc8dff5);
+scene.fog = new THREE.Fog(0xc8dff5, 100, 260);
+
+const camera = new THREE.PerspectiveCamera(50, W / H, 0.1, 500);
+
+// ── LIGHTING (bright daylight) ──────────────────────────────────────────────
+const ambient = new THREE.AmbientLight(0xfff8f0, 1.6);
+scene.add(ambient);
+
+const sun = new THREE.DirectionalLight(0xfffbe0, 3.8);
+sun.position.set(60, 100, 50);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.near = 0.1; sun.shadow.camera.far = 320;
+sun.shadow.camera.left = -90; sun.shadow.camera.right = 90;
+sun.shadow.camera.top  =  90; sun.shadow.camera.bottom = -90;
+scene.add(sun);
+
+const fill = new THREE.DirectionalLight(0xc8dfff, 1.0);
+fill.position.set(-40, 30, -30);
+scene.add(fill);
+
+const sky = new THREE.HemisphereLight(0xaacfff, 0x88aa88, 0.8);
+scene.add(sky);
+
+// ── HELPERS ──────────────────────────────────────────────────────────────────
+function box(w, h, d, color, metal=0.15, rough=0.65) {
+  const m = new THREE.Mesh(
+    new THREE.BoxGeometry(w, h, d),
+    new THREE.MeshStandardMaterial({ color, metalness: metal, roughness: rough })
+  );
+  m.castShadow = true; m.receiveShadow = true;
+  return m;
+}
+
+function label(text, x, y, z, color=0x112233, size=0.7) {
+  const cv = document.createElement('canvas');
+  cv.width = 512; cv.height = 128;
+  const cx = cv.getContext('2d');
+  cx.clearRect(0, 0, 512, 128);
+  cx.fillStyle = '#' + color.toString(16).padStart(6, '0');
+  cx.font = 'bold 30px "Segoe UI", Arial';
+  cx.textAlign = 'center'; cx.textBaseline = 'middle';
+  cx.fillText(text, 256, 64);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: new THREE.CanvasTexture(cv), transparent: true, depthTest: false
+  }));
+  sp.position.set(x, y, z);
+  sp.scale.set(size * 5, size * 1.25, 1);
+  scene.add(sp);
+}
+
+// ── GROUND ───────────────────────────────────────────────────────────────────
+const gnd = new THREE.Mesh(
+  new THREE.PlaneGeometry(220, 180),
+  new THREE.MeshStandardMaterial({ color: 0xb8c8a8, roughness: 0.95 })
+);
+gnd.rotation.x = -Math.PI / 2; gnd.receiveShadow = true;
+scene.add(gnd);
+
+// Asphalt road strip between buildings
+const road = box(10, 0.06, 56, 0x808880, 0, 0.95);
+road.position.set(-24.5, 0.04, 0); scene.add(road);
+// Road center line dashes
+for (let z = -22; z <= 22; z += 4) {
+  const dash = box(0.2, 0.07, 2, 0xffffff, 0, 1);
+  dash.position.set(-24.5, 0.05, z); scene.add(dash);
+}
+// Tarmac aprons
+const apronL = box(18, 0.06, 50, 0x909888, 0, 0.95);
+apronL.position.set(-55, 0.04, 0); scene.add(apronL);
+const apronR = box(26, 0.06, 50, 0x909888, 0, 0.95);
+apronR.position.set(30, 0.04, 0); scene.add(apronR);
+
+// ── SVQ1 ────────────────────────────────────────────────────────────────────
+const SVQ1 = new THREE.Group(); scene.add(SVQ1); SVQ1.position.set(15, 0, 0);
+
+// Floor
+const svqFloor = box(58, 0.3, 44, 0x8090a0);
+svqFloor.position.set(0, 0.15, 0); SVQ1.add(svqFloor);
+
+// Walls — light concrete / steel-panel look
+function wall(w, h, d, col, px, py, pz) {
+  const m = box(w, h, d, col, 0.25, 0.60);
+  m.position.set(px, py, pz); SVQ1.add(m);
+}
+wall(58, 12, 0.6, 0x4a6a88,  0, 6,  22);  // front
+wall(58, 12, 0.6, 0x3a5a78,  0, 6, -22);  // back
+wall(0.6, 12, 44, 0x5a7a98, 29, 6,   0);  // right
+wall(0.6, 12, 44, 0x6a8aaa,-29, 6,   0);  // left (toward DQA4)
+
+// Roof
+const roofMeshes = [];
+const roofMat = new THREE.MeshStandardMaterial({
+  color: 0x3a5070, metalness: 0.55, roughness: 0.35,
+  transparent: false, opacity: 1 });
+const svqRoof = new THREE.Mesh(new THREE.BoxGeometry(58.8, 0.5, 44.8), roofMat);
+svqRoof.position.set(0, 12.25, 0); svqRoof.castShadow = true; SVQ1.add(svqRoof);
+roofMeshes.push(svqRoof);
+
+// Skylights
+for (let i = -20; i <= 20; i += 8) {
+  const sk = new THREE.Mesh(
+    new THREE.BoxGeometry(5, 0.15, 3),
+    new THREE.MeshStandardMaterial({ color: 0x88bbdd, transparent: true, opacity: 0.75,
+      emissive: 0x224466, emissiveIntensity: 0.2 })
+  );
+  sk.position.set(i, 12.6, 0); SVQ1.add(sk); roofMeshes.push(sk);
+}
+
+// Interior zones
+function svqZone(w, d, col, px, pz, txt) {
+  const m = new THREE.Mesh(
+    new THREE.BoxGeometry(w, 0.25, d),
+    new THREE.MeshStandardMaterial({ color: col, roughness: 0.75 })
+  );
+  m.position.set(px, 0.27, pz); SVQ1.add(m);
+  if (txt) label(txt, SVQ1.position.x + px, 1.4, SVQ1.position.z + pz, 0x111122, 0.52);
+}
+svqZone(14, 8, 0xd4c840, -18,-16,'PALETIZ. MANUAL');
+svqZone(10, 7, 0xf0a0c8,   2,-12,'AUTO SLAM');
+svqZone(10, 7, 0x60c8e8,   2,  -4,'AFE LINES');
+svqZone( 9, 7, 0xff8c00,  -6,  -4,'TERMINAL ★');   // Terminal nueva
+svqZone( 9,12, 0x9b59b6,  16,  -8,'CLASIFICADOR');
+svqZone( 7,14, 0x3498db,  22,   2,'RECEPCIÓN');
+// Cross-dock strip
+const xdFloor = new THREE.Mesh(
+  new THREE.BoxGeometry(34, 0.3, 2.5),
+  new THREE.MeshStandardMaterial({ color: 0x00897b, roughness: 0.7 })
+);
+xdFloor.position.set(4, 0.3, 4); SVQ1.add(xdFloor);
+label('CROSS-DOCKING', SVQ1.position.x + 4, 1.3, SVQ1.position.z + 4, 0x004d43, 0.5);
+
+svqZone(24, 3, 0x5ba0e8, -4, 10,'RME');
+svqZone( 8, 5, 0x50c878,-16, 16,'OFICINAS');
+svqZone(14, 5, 0x50c878,  8, 16,'COMEDOR');
+
+// Dock doors
+for (let i = -22; i <= 22; i += 8) {
+  const d = box(3.5, 4.2, 0.4, 0x334455);
+  d.position.set(i, 2.6, 22.2); SVQ1.add(d);
+}
+// Support columns
+for (let x = -25; x <= 25; x += 12)
+  for (let z = -20; z <= 20; z += 14) {
+    const c = box(0.45, 12, 0.45, 0xbbcccc, 0.7, 0.3);
+    c.position.set(x, 6, z); SVQ1.add(c);
+  }
+
+// ── DQA4 ────────────────────────────────────────────────────────────────────
+const DQA4 = new THREE.Group(); scene.add(DQA4); DQA4.position.set(-46, 0, 0);
+
+const dqaFloor = box(28, 0.3, 38, 0x7088a0);
+dqaFloor.position.set(0, 0.15, 0); DQA4.add(dqaFloor);
+
+function dwall(w, h, d, col, px, py, pz) {
+  const m = box(w, h, d, col, 0.28, 0.58);
+  m.position.set(px, py, pz); DQA4.add(m);
+}
+dwall(28, 10, 0.6, 0x3a6888,  0, 5,  19);
+dwall(28, 10, 0.6, 0x2a5878,  0, 5, -19);
+dwall(0.6, 10, 38, 0x4a7898, 14, 5,   0);
+dwall(0.6, 10, 38, 0x5888a0,-14, 5,   0);
+
+const dqaRoof = new THREE.Mesh(new THREE.BoxGeometry(28.8, 0.5, 38.8), roofMat);
+dqaRoof.position.set(0, 10.25, 0); dqaRoof.castShadow = true; DQA4.add(dqaRoof);
+roofMeshes.push(dqaRoof);
+
+function dqaZone(w, d, col, px, pz, txt) {
+  const m = new THREE.Mesh(
+    new THREE.BoxGeometry(w, 0.25, d),
+    new THREE.MeshStandardMaterial({ color: col, roughness: 0.75 })
+  );
+  m.position.set(px, 0.27, pz); DQA4.add(m);
+  if (txt) label(txt, DQA4.position.x + px, 1.3, DQA4.position.z + pz, 0x111122, 0.5);
+}
+dqaZone(25, 7, 0x60c8e8,  0,-12,'INBOUND DQA4');
+dqaZone(25, 8, 0x9b59b6,  0, -2,'CLASIFICACIÓN');
+dqaZone(25, 7, 0xe879a0,  0,  9,'MUELLES SALIDA');
+dqaZone(25, 4, 0x50c878,  0, 15,'OFICINAS DQA4');
+
+// Dock doors DQA4
+for (let z = -16; z <= 16; z += 8) {
+  const d = box(0.4, 3.5, 3, 0x334455);
+  d.position.set(14.2, 2, z); DQA4.add(d);
+}
+for (let x = -10; x <= 10; x += 8)
+  for (let z = -16; z <= 16; z += 14) {
+    const c = box(0.4, 10, 0.4, 0xbbcccc, 0.7, 0.3);
+    c.position.set(x, 5, z); DQA4.add(c);
+  }
+
+// ── BRIDGE — única pieza de SVQ1 a DQA4 ─────────────────────────────────────
+// El puente va horizontalmente desde x=-29 (pared oeste SVQ1) hasta x=-32 (pared este DQA4)
+// SVQ1 termina en x=15-29=-14 world | DQA4 comienza en x=-46+14=-32 world
+// Longitud total del puente: -14 → -32 = 18 unidades, centrado en x=-23, z=-8 (dentro del vial)
+
+const BRIDGE_Y  = 8.0;   // altura del puente (por encima de los techos parcialmente)
+const BRIDGE_X1 = -14;   // arranque lado SVQ1 (pared oeste)
+const BRIDGE_X2 = -32;   // llegada lado DQA4  (pared este)
+const BRIDGE_CX = (BRIDGE_X1 + BRIDGE_X2) / 2;  // -23
+const BRIDGE_LEN = BRIDGE_X1 - BRIDGE_X2;        //  18
+const BRIDGE_Z  = -8;
+
+const bridgeGroup = new THREE.Group(); scene.add(bridgeGroup);
+const railMat = new THREE.MeshStandardMaterial({ color: 0xe8c828, metalness: 0.78, roughness: 0.22 });
+const steelMat = new THREE.MeshStandardMaterial({ color: 0xaabb88, metalness: 0.6, roughness: 0.35 });
+
+// Suelo del puente — una sola pieza sólida
+const deckMesh = new THREE.Mesh(
+  new THREE.BoxGeometry(BRIDGE_LEN, 0.55, 4.5),
+  new THREE.MeshStandardMaterial({ color: 0xc8a830, metalness: 0.45, roughness: 0.40 })
+);
+deckMesh.position.set(BRIDGE_CX, BRIDGE_Y, BRIDGE_Z);
+deckMesh.castShadow = true; deckMesh.receiveShadow = true;
+bridgeGroup.add(deckMesh);
+
+// Barandillas laterales (2 barras longitudinales)
+for (const dz of [-1.9, 1.9]) {
+  const rail = new THREE.Mesh(new THREE.BoxGeometry(BRIDGE_LEN, 0.12, 0.10), railMat);
+  rail.position.set(BRIDGE_CX, BRIDGE_Y + 1.1, BRIDGE_Z + dz);
+  bridgeGroup.add(rail);
+}
+// Montantes de barandilla
+for (let x = BRIDGE_X2 + 1; x <= BRIDGE_X1 - 1; x += 2.5) {
+  for (const dz of [-1.9, 1.9]) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.3, 0.12), railMat);
+    post.position.set(x, BRIDGE_Y + 0.5, BRIDGE_Z + dz);
+    bridgeGroup.add(post);
+  }
+}
+// Vigas estructurales inferiores (celosía)
+for (let x = BRIDGE_X2 + 2; x <= BRIDGE_X1 - 2; x += 3) {
+  const viga = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.35, 4.5), steelMat);
+  viga.position.set(x, BRIDGE_Y - 0.45, BRIDGE_Z);
+  bridgeGroup.add(viga);
+}
+// Pilares de apoyo en el vial (2 pilares intermedios)
+for (const px of [-19, -27]) {
+  const pillar = new THREE.Mesh(
+    new THREE.BoxGeometry(0.5, BRIDGE_Y, 0.5),
+    new THREE.MeshStandardMaterial({ color: 0x998855, metalness: 0.5, roughness: 0.4 })
+  );
+  pillar.position.set(px, BRIDGE_Y / 2, BRIDGE_Z);
+  bridgeGroup.add(pillar);
+  // Base del pilar
+  const base = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.4, 1.2),
+    new THREE.MeshStandardMaterial({ color: 0x776644 }));
+  base.position.set(px, 0.2, BRIDGE_Z);
+  bridgeGroup.add(base);
+}
+
+// ── CINTA TRANSPORTADORA — una sola línea continua SVQ1 → puente → DQA4 ──────
+const conv = new THREE.Group(); scene.add(conv);
+const beltMat  = new THREE.MeshStandardMaterial({ color: 0xbb4400, metalness: 0.5, roughness: 0.4 });
+const beltSurf = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.95 });
+const BELT_Y = BRIDGE_Y + 0.55; // cinta encima del deck del puente
+const BELT_Z = BRIDGE_Z;        // mismo eje Z que el puente
+
+function beltSeg(x, y, z, len, axis) {
+  const isX = axis === 'x';
+  const fw = new THREE.Mesh(
+    isX ? new THREE.BoxGeometry(len, 0.38, 1.1) : new THREE.BoxGeometry(1.1, 0.38, len),
+    beltMat); fw.position.set(x,y,z); fw.castShadow=true; conv.add(fw);
+  const sw = new THREE.Mesh(
+    isX ? new THREE.BoxGeometry(len, 0.06, 0.82) : new THREE.BoxGeometry(0.82, 0.06, len),
+    beltSurf); sw.position.set(x,y+0.22,z); conv.add(sw);
+}
+
+// Tramo 1: dentro de SVQ1, desde la Terminal (x=15+(-6)=9) hasta la pared oeste (x=-14)
+// En coordenadas world SVQ1.position.x=15, Terminal en SVQ1 x=-6 → world x=9
+// Rampa de subida desde nivel suelo (5.5) hasta nivel puente (BELT_Y)
+// Hacemos la subida justo antes de salir por la pared oeste SVQ1
+const RAMP_X  = -10;  // world x donde empieza la subida
+const FLOOR_Y = 5.55;
+// Segmento horizontal dentro SVQ1 (a nivel de suelo interior, 5.55)
+const svqBeltLen = 9 - RAMP_X; // 9 - (-10) = 19
+beltSeg((9 + RAMP_X)/2, FLOOR_Y, BELT_Z, svqBeltLen, 'x');
+
+// Rampa de subida (inclinada) SVQ1 → nivel puente
+const rampLen = Math.sqrt(Math.pow(BRIDGE_X1-RAMP_X,2) + Math.pow(BELT_Y-FLOOR_Y,2)); // ~7.3
+const rampAngle = Math.atan2(BELT_Y - FLOOR_Y, BRIDGE_X1 - RAMP_X); // negativo (sube a la izquierda)
+const rampMidX = (RAMP_X + BRIDGE_X1) / 2;
+const rampMidY = (FLOOR_Y + BELT_Y) / 2;
+const rampFrame = new THREE.Mesh(new THREE.BoxGeometry(rampLen, 0.38, 1.1), beltMat);
+rampFrame.position.set(rampMidX, rampMidY, BELT_Z);
+rampFrame.rotation.z = rampAngle; rampFrame.castShadow = true; conv.add(rampFrame);
+const rampSurf = new THREE.Mesh(new THREE.BoxGeometry(rampLen, 0.06, 0.82), beltSurf);
+rampSurf.position.set(rampMidX, rampMidY + 0.22, BELT_Z);
+rampSurf.rotation.z = rampAngle; conv.add(rampSurf);
+
+// Tramo 2: sobre el puente (horizontal, nivel BELT_Y)
+beltSeg(BRIDGE_CX, BELT_Y, BELT_Z, BRIDGE_LEN, 'x');
+
+// Rampa de bajada puente → interior DQA4
+// DQA4 world x: DQA4.position.x=-46, interior inbound en DQA4 x=0 → world x=-46
+const DQA4_BELT_X = -46; // centro inbound DQA4 en world
+const RAMP2_X = BRIDGE_X2; // -32
+const rampLen2 = Math.sqrt(Math.pow(DQA4_BELT_X-RAMP2_X,2) + Math.pow(FLOOR_Y-BELT_Y,2));
+const rampAngle2 = Math.atan2(FLOOR_Y - BELT_Y, DQA4_BELT_X - RAMP2_X);
+const ramp2MidX = (RAMP2_X + DQA4_BELT_X) / 2;
+const ramp2MidY = (BELT_Y + FLOOR_Y) / 2;
+const rampFrame2 = new THREE.Mesh(new THREE.BoxGeometry(rampLen2, 0.38, 1.1), beltMat);
+rampFrame2.position.set(ramp2MidX, ramp2MidY, BELT_Z);
+rampFrame2.rotation.z = rampAngle2; rampFrame2.castShadow = true; conv.add(rampFrame2);
+const rampSurf2 = new THREE.Mesh(new THREE.BoxGeometry(rampLen2, 0.06, 0.82), beltSurf);
+rampSurf2.position.set(ramp2MidX, ramp2MidY + 0.22, BELT_Z);
+rampSurf2.rotation.z = rampAngle2; conv.add(rampSurf2);
+
+// Tramo final dentro DQA4 (horizontal)
+beltSeg(DQA4_BELT_X - 4, FLOOR_Y, BELT_Z, 8, 'x');
+
+// Pilares de soporte de cinta dentro SVQ1
+const pilMat = new THREE.MeshStandardMaterial({ color: 0x884422, metalness: 0.4 });
+for (let x = 6; x >= RAMP_X; x -= 4) {
+  const p = new THREE.Mesh(new THREE.BoxGeometry(0.28, FLOOR_Y - 0.3, 0.28), pilMat);
+  p.position.set(x, (FLOOR_Y-0.3)/2, BELT_Z); conv.add(p);
+}
+
+// ── PAQUETES — todos en la misma cinta ───────────────────────────────────────
+// El recorrido world completo de un paquete (x va de +9 a -50 aprox.):
+//  Fase A [0,1):   x de 9 a RAMP_X=-10,       y=FLOOR_Y,  z=BELT_Z  (dentro SVQ1)
+//  Fase B [1,1.3): rampa subida RAMP_X → BRIDGE_X1=-14
+//  Fase C [1.3,2): x de -14 a -32,             y=BELT_Y,   z=BELT_Z  (sobre puente)
+//  Fase D [2,2.3): rampa bajada BRIDGE_X2 → DQA4_BELT_X=-46
+//  Fase E [2.3,3): x de -46 a -54,             y=FLOOR_Y,  z=BELT_Z  (dentro DQA4)
+
+const TOTAL_PKG = 10;
+const pkgColors = [0xff6600,0xffaa00,0xff4400,0xffcc00,0xff8833,0xffbb11,
+                   0x00c9a7,0x00bbaa,0x11ddcc,0x33eedd];  // últimos 4 son cross-dock (verde)
+const allPkgs = [];
+for (let i = 0; i < TOTAL_PKG; i++) {
+  const isCross = i >= 6;
+  const sz = 0.42 + (i % 3) * 0.12;
+  const m = new THREE.Mesh(
+    new THREE.BoxGeometry(sz, sz * 0.72, sz * 0.85),
+    new THREE.MeshStandardMaterial({ color: pkgColors[i], roughness: 0.7 })
+  );
+  m.castShadow = true; scene.add(m);
+  allPkgs.push({ mesh: m, phase: i / TOTAL_PKG, isCross });
+}
+
+function pkgWorldPos(prog) {
+  // prog in [0, 1) — ciclo completo
+  const p = prog;
+  if (p < 0.33) {
+    // Dentro SVQ1
+    const q = p / 0.33;
+    const x = 9 - q * (9 - RAMP_X);
+    return { x, y: FLOOR_Y, z: BELT_Z };
+  } else if (p < 0.40) {
+    // Rampa subida
+    const q = (p - 0.33) / 0.07;
+    return {
+      x: RAMP_X + q * (BRIDGE_X1 - RAMP_X),
+      y: FLOOR_Y + q * (BELT_Y - FLOOR_Y),
+      z: BELT_Z
+    };
+  } else if (p < 0.63) {
+    // Sobre puente
+    const q = (p - 0.40) / 0.23;
+    return { x: BRIDGE_X1 + q * (BRIDGE_X2 - BRIDGE_X1), y: BELT_Y, z: BELT_Z };
+  } else if (p < 0.70) {
+    // Rampa bajada
+    const q = (p - 0.63) / 0.07;
+    return {
+      x: BRIDGE_X2 + q * (DQA4_BELT_X - BRIDGE_X2),
+      y: BELT_Y + q * (FLOOR_Y - BELT_Y),
+      z: BELT_Z
+    };
+  } else {
+    // Dentro DQA4
+    const q = (p - 0.70) / 0.30;
+    return { x: DQA4_BELT_X - q * 8, y: FLOOR_Y, z: BELT_Z };
+  }
+}
+
+// ── STREET LIGHTS ────────────────────────────────────────────────────────────
+
+// ── LABELS ───────────────────────────────────────────────────────────────────
+label('SVQ1',                      15,   14.8,  0,   0x0a2040, 1.3);
+label('DQA4',                     -46,   12.2,  0,   0x0a3060, 1.05);
+label('Puente de Conexión',       -23,   11.2, -8,   0xaa8800, 0.70);
+label('Cinta Transportadora',     -23,   10.2, -8,   0xaa3300, 0.62);
+
+// ── CAMERA ORBIT ─────────────────────────────────────────────────────────────
+let th = 0.55, ph = 0.55, rd = 95;
+let tTh = th, tPh = ph, tRd = rd;
+let drag = false, lx = 0, ly = 0;
+
+renderer.domElement.addEventListener('mousedown', e => { drag=true; lx=e.clientX; ly=e.clientY; });
+window.addEventListener('mouseup', () => drag = false);
+window.addEventListener('mousemove', e => {
+  if (!drag) return;
+  tTh -= (e.clientX - lx) * 0.008; tPh -= (e.clientY - ly) * 0.006;
+  tPh = Math.max(0.08, Math.min(1.38, tPh));
+  lx = e.clientX; ly = e.clientY;
+});
+window.addEventListener('wheel', e => {
+  tRd *= 1 + e.deltaY * 0.001;
+  tRd = Math.max(25, Math.min(190, tRd));
+});
+renderer.domElement.addEventListener('touchstart', e => { lx=e.touches[0].clientX; ly=e.touches[0].clientY; });
+renderer.domElement.addEventListener('touchmove', e => {
+  tTh -= (e.touches[0].clientX - lx) * 0.01;
+  tPh -= (e.touches[0].clientY - ly) * 0.008;
+  tPh = Math.max(0.08, Math.min(1.38, tPh));
+  lx = e.touches[0].clientX; ly = e.touches[0].clientY;
+});
+
+function setCam(v) {
+  const p = { iso:{t:0.55,p:0.55,r:95}, front:{t:0,p:0.38,r:90}, top:{t:0,p:1.38,r:80}, inside:{t:-0.1,p:0.22,r:45} }[v];
+  if (p) { tTh=p.t; tPh=p.p; tRd=p.r; }
+}
+
+let roofOn = true;
+function toggleRoof() {
+  roofOn = !roofOn;
+  const op = roofOn ? 1 : 0.08;
+  roofMeshes.forEach(m => { m.material.opacity = op; m.material.transparent = !roofOn; });
+  document.getElementById('btnRoof').textContent = roofOn ? 'Quitar Techo' : 'Poner Techo';
+}
+
+// ── RENDER LOOP ──────────────────────────────────────────────────────────────
+const clock = new THREE.Clock();
+function animate() {
+  requestAnimationFrame(animate);
+  const t = clock.getElapsedTime();
+
+  th += (tTh - th) * 0.07; ph += (tPh - ph) * 0.07; rd += (tRd - rd) * 0.07;
+  camera.position.set(
+    rd * Math.sin(th) * Math.cos(ph),
+    rd * Math.sin(ph),
+    rd * Math.cos(th) * Math.cos(ph)
+  );
+  camera.lookAt(-15, 0, -4);
+
+  // Todos los paquetes en la misma cinta (normales + cross-docking)
+  allPkgs.forEach((p, i) => {
+    const prog = ((t * 0.22 + p.phase)) % 1;
+    const pos = pkgWorldPos(prog);
+    p.mesh.position.set(pos.x, pos.y + 0.28, pos.z);
+    p.mesh.rotation.y = i * 1.2;
+  });
+
+  renderer.render(scene, camera);
+}
+animate();
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+</body>
+</html>
